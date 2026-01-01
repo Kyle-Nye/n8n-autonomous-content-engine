@@ -1,0 +1,470 @@
+{
+  "name": "YouTube Feeder - Queue System",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 6
+            }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "name": "Schedule Every 6 Hours",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -1920,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================\n// FEEDER CONFIGURATION\n// ============================================\n// Fetches videos from 19 channels and queues them for processing\n\nconsole.log('🔧 Loading Feeder configuration...');\n\nreturn {\n  json: {\n    config: {\n      youtubeChannels: [\n        // Replace with your YouTube channel IDs (UC... format)\n        'UC_CHANNEL_ID_1', // Example Channel 1\n        'UC_CHANNEL_ID_2'  // Example Channel 2\n      ],\n      fetchWindowDays: 1,\n      maxVideosPerChannel: 3 // Fetch more to ensure we don't miss any\n    }\n  }\n};"
+      },
+      "id": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+      "name": "Configuration Settings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1696,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1. SAFE CONFIG READING\n// We try to read the previous node. If it fails (e.g. node not run), we use defaults.\nlet config = {};\ntry {\n  config = $('Configuration Settings').first().json.config;\n} catch (e) {\n  console.log('⚠️ Could not read Configuration Settings. Using defaults.');\n  config = {\n    youtubeChannels: [\n        'UC_CHANNEL_ID_1', // Example Channel 1 (Fallback)\n        'UC_CHANNEL_ID_2'  // Example Channel 2 (Fallback)\n    ],\n    fetchWindowDays: 1,\n    maxVideosPerChannel: 3\n  };\n}\n\n// 2. PREPARE VARIABLES\n// Ensure we have a valid number for days (default to 1)\nconst days = config.fetchWindowDays || 1;\nconst hoursToLookBack = days * 24;\n\n// 3. CALCULATE DATE\nconst now = new Date();\nconst publishedAfter = new Date(now.getTime() - (hoursToLookBack * 60 * 60 * 1000)).toISOString();\n\n// 4. GENERATE PLAYLIST ITEMS\nif (!config.youtubeChannels || !Array.isArray(config.youtubeChannels)) {\n  throw new Error(\"❌ 'youtubeChannels' is missing or not an array. Check 'Configuration Settings' node.\");\n}\n\nreturn config.youtubeChannels.map(channelId => ({\n  json: {\n    channelId: channelId,\n    // THE MAGIC FIX: Convert Channel ID (UC...) to Playlist ID (UU...)\n    playlistId: channelId.replace(\"UC\", \"UU\"),\n    publishedAfter: publishedAfter,\n    maxResults: config.maxVideosPerChannel || 3\n  }\n}));"
+      },
+      "id": "c3d4e5f6-a7b8-9012-cdef-123456789012",
+      "name": "Setup Channels",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1408,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://www.googleapis.com/youtube/v3/playlistItems",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "youTubeOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "part",
+              "value": "snippet"
+            },
+            {
+              "name": "playlistId",
+              "value": "={{ $json.playlistId }}"
+            },
+            {
+              "name": "maxResults",
+              "value": "10"
+            },
+            {
+              "name": "key",
+              "value": "={{ $env.YOUTUBE_API_KEY }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d4e5f6a7-b8c9-0123-def1-234567890123",
+      "name": "Fetch YouTube Videos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -1184,
+        320
+      ],
+      "credentials": {
+        "youTubeOAuth2Api": {
+          "id": "vw20vxaHduBxb6BE",
+          "name": "Youtube API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get all input items\nconst items = $input.all();\nconst normalized = [];\n\nfor (const item of items) {\n  // Safe Error Handling\n  if (item.json.error) continue;\n\n  const videos = item.json.items || [];\n\n  for (const video of videos) {\n    // 1. SAFE ID EXTRACTION (No special syntax)\n    let videoId = null;\n    if (video.snippet && video.snippet.resourceId && video.snippet.resourceId.videoId) {\n      videoId = video.snippet.resourceId.videoId;\n    }\n\n    if (!videoId) continue;\n\n    // 2. NORMALIZE\n    const snippet = video.snippet || {};\n\n    normalized.push({\n      json: {\n        videoId: videoId,\n        channelId: snippet.channelId,\n        title: snippet.title,\n        description: snippet.description || '',\n        publishedAt: snippet.publishedAt,\n        videoUrl: 'https://www.youtube.com/watch?v=' + videoId,\n        channelTitle: snippet.channelTitle || 'Unknown Channel',\n        thumbnailUrl: (snippet.thumbnails && snippet.thumbnails.high) ? snippet.thumbnails.high.url : ''\n      }\n    });\n  }\n}\n\nreturn normalized;"
+      },
+      "id": "e5f6a7b8-c9d0-1234-ef12-345678901234",
+      "name": "Normalize Videos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -960,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "compare": "selectedFields",
+        "fieldsToCompare": "videoId",
+        "options": {}
+      },
+      "id": "f6a7b8c9-d0e1-2345-f123-456789012345",
+      "name": "Dedupe Batch",
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [
+        -736,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "rowNotExists",
+        "dataTableId": {
+          "__rl": true,
+          "value": "Nc2eQusTEZFTUlMX",
+          "mode": "list",
+          "cachedResultName": "YouTube_Video_History",
+          "cachedResultUrl": "/projects/vGlvVl9qEupmU8uw/datatables/Nc2eQusTEZFTUlMX"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "VideoID",
+              "keyValue": "={{ $json.videoId }}"
+            }
+          ]
+        }
+      },
+      "id": "a7b8c9d0-e1f2-3456-1234-567890123456",
+      "name": "Filter Out Existing Videos",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        -512,
+        320
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "id": "check-id-exists",
+              "leftValue": "={{ $json.videoId }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b8c9d0e1-f2a3-4567-2345-678901234567",
+      "name": "Has New Videos?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -288,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prepare data for insertion into Data Table with status \"queued\"\n// CRITICAL FIX: Robust ID extraction and validation\n\nconst videos = $input.all();\nconsole.log(`📊 Processing ${videos.length} items from upstream...`);\n\nconst inserts = [];\nlet skippedCount = 0;\n\nfor (const v of videos) {\n  // 1. ROBUST ID EXTRACTION - Check multiple possible keys\n  const videoId = v.json.videoId \n    || v.json.VideoID \n    || v.json.video_id \n    || v.json.id \n    || null;\n  \n  // 2. SAFETY VALVE - Skip if ID is missing/empty\n  if (!videoId || (typeof videoId === 'string' && videoId.trim() === '')) {\n    skippedCount++;\n    console.log(`⚠️ SKIPPED: Video missing ID. Title: \"${v.json.title || 'Unknown'}\"`);\n    continue; // Skip this item, don't add to inserts\n  }\n  \n  // 3. SCHEMA MATCH - Use exact PascalCase key \"VideoID\" for database\n  inserts.push({\n    json: {\n      VideoID: videoId,\n      status: 'queued',\n      title: v.json.title || '',\n      description: v.json.description || '',\n      publishedAt: v.json.publishedAt || '',\n      videoUrl: v.json.videoUrl || `https://www.youtube.com/watch?v=${videoId}`,\n      channelTitle: v.json.channelTitle || '',\n      thumbnailUrl: v.json.thumbnailUrl || '',\n      Processedat: new Date().toISOString()\n    }\n  });\n}\n\nconsole.log(`✅ Prepared ${inserts.length} valid videos for queue`);\nif (skippedCount > 0) {\n  console.log(`⚠️ Skipped ${skippedCount} items with missing VideoIDs`);\n}\n\nreturn inserts;"
+      },
+      "id": "c9d0e1f2-a3b4-5678-3456-789012345678",
+      "name": "Prepare Queue Insert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -64,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "value": "Nc2eQusTEZFTUlMX",
+          "mode": "list",
+          "cachedResultName": "YouTube_Video_History",
+          "cachedResultUrl": "/projects/vGlvVl9qEupmU8uw/datatables/Nc2eQusTEZFTUlMX"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "VideoID": "={{ $json.VideoID }}",
+            "status": "={{ $json.status }}",
+            "title": "={{ $json.title }}",
+            "description": "={{ $json.description }}",
+            "publishedAt": "={{ $json.publishedAt }}",
+            "videoUrl": "={{ $json.videoUrl }}",
+            "channelTitle": "={{ $json.channelTitle }}",
+            "thumbnailUrl": "={{ $json.thumbnailUrl }}",
+            "Processedat": "={{ $json.Processedat }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "VideoID",
+              "displayName": "VideoID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "description",
+              "displayName": "description",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "publishedAt",
+              "displayName": "publishedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "videoUrl",
+              "displayName": "videoUrl",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "channelTitle",
+              "displayName": "channelTitle",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "thumbnailUrl",
+              "displayName": "thumbnailUrl",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Processedat",
+              "displayName": "Processedat",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "d0e1f2a3-b4c5-6789-4567-890123456789",
+      "name": "Append to Data Table",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        176,
+        208
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const newVideos = $input.all();\n\nconsole.log('\\n🎯 === FEEDER RUN SUMMARY ===');\nconsole.log(`📊 Videos queued: ${newVideos.length}`);\nconsole.log(`⏱️  Next run: In 6 hours`);\nconsole.log('🎯 ==========================\\n');\n\nreturn [{\n  json: {\n    summary: {\n      videosQueued: newVideos.length,\n      timestamp: new Date().toISOString(),\n      nextRun: 'In 6 hours'\n    }\n  }\n}];"
+      },
+      "id": "e1f2a3b4-c5d6-7890-5678-901234567890",
+      "name": "Feeder Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "console.log('⚠️  No new videos found in this run.');\nreturn [{ json: { message: 'No new videos to queue' } }];"
+      },
+      "id": "f2a3b4c5-d6e7-8901-6789-012345678901",
+      "name": "No New Videos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        176,
+        432
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule Every 6 Hours": {
+      "main": [
+        [
+          {
+            "node": "Configuration Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuration Settings": {
+      "main": [
+        [
+          {
+            "node": "Setup Channels",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Setup Channels": {
+      "main": [
+        [
+          {
+            "node": "Fetch YouTube Videos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch YouTube Videos": {
+      "main": [
+        [
+          {
+            "node": "Normalize Videos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Videos": {
+      "main": [
+        [
+          {
+            "node": "Dedupe Batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dedupe Batch": {
+      "main": [
+        [
+          {
+            "node": "Filter Out Existing Videos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Out Existing Videos": {
+      "main": [
+        [
+          {
+            "node": "Has New Videos?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has New Videos?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Queue Insert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No New Videos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Queue Insert": {
+      "main": [
+        [
+          {
+            "node": "Append to Data Table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to Data Table": {
+      "main": [
+        [
+          {
+            "node": "Feeder Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "instanceId": "962e4c28840f41862009b573bf02647e70168d10a80d3a00c52f029e77fdc288"
+  }
+}

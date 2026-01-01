@@ -1,0 +1,675 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "jsCode": "return { json: { status: 'skipped', videoId: $json.videoId, reason: $json.reason } };"
+      },
+      "id": "35b45346-8759-4aa0-956a-32d90097aebe",
+      "name": "Return Skip (Duplicate)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -3760,
+        1056
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const currentData = $input.first().json;\nreturn { json: { status: currentData.id ? 'created' : 'done', videoId: currentData.videoId, wpPostId: currentData.id } };"
+      },
+      "id": "49f42f35-9ee5-445e-8e27-7f4946c684aa",
+      "name": "Final Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1184,
+        832
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.config.wpBaseUrl }}/wp-json/wp/v2/posts",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Basic REPLACE_WITH_YOUR_CREDENTIALS"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { \"title\": $json.blogTitle, \"content\": $json.blogHtmlContent, \"status\": $json.config.wpPublishStatus, \"categories\": [$json.categoryId], \"featured_media\": $json.thumbnailMediaId, \"meta\": { \"_video_id\": $json.videoId } } }}",
+        "options": {}
+      },
+      "id": "4ff0d516-94bf-45b2-a142-57d118db443c",
+      "name": "Create WordPress Post",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -1408,
+        592
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "id": "prod",
+              "leftValue": "={{ $json.config.testMode }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e58a9b8e-fe63-412e-9ad1-91888b4c92b5",
+      "name": "Check Production Mode",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -1632,
+        704
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const videoData = $('Format Blog (JSON Rescue)').first().json;\nreturn { json: { ...videoData, thumbnailMediaId: $json.id || null } };"
+      },
+      "id": "e9bd948b-8cb7-4416-89ff-2fd992ae0fca",
+      "name": "Process Thumbnail Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1872,
+        576
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ Array.isArray($json.output) ? $json.output[0] : $json.output }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "33b2a981-52f8-4344-b50c-853710e15ea4",
+      "name": "Download Thumbnail",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -2304,
+        704
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.replicate.com/v1/models/black-forest-labs/flux-1.1-pro/predictions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "wait"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "input",
+              "value": "={{ { \"prompt\": $json.thumbnailPrompt, \"aspect_ratio\": \"16:9\" } }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "777f3e53-f531-40ba-a19f-5fabac58d30b",
+      "name": "Generate Thumbnail",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -2528,
+        704
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "RsKXQGkXhpaz3wt6",
+          "name": "Replicate API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================\n// FORMAT BLOG - Simplified & Bulletproof\n// WITH RANDOMIZED VISUAL STYLE POOL\n// ============================================\n\n// 1. Get the AI response and video data\nconst videoData = $('Clean Transcript (Safe)').first().json;\nconst aiResponse = $json.choices[0].message.content;\n\nconsole.log('AI response length:', aiResponse.length);\n\n// 2. Extract TITLE (First Line)\nconst lines = aiResponse.split('\\n').filter(function(line) {\n  return line.trim() !== '';\n});\n\nconst rawTitle = lines[0];\nconst newTitle = rawTitle\n  .replace(/^#+\\s*/g, '')\n  .replace(/\\*\\*/g, '')\n  .trim();\n\nconsole.log('Title:', newTitle);\n\n// 3. Extract CATEGORY ID from the end\nconst catMatch = aiResponse.match(/CATEGORY_ID:\\s*(\\d+)/i);\nlet categoryId = catMatch ? parseInt(catMatch[1]) : 9;\n\n// If category is 1 (Uncategorized), default to GeekGPT (ID: 9)\nif (categoryId === 1) {\n  categoryId = 9;\n}\n\nconsole.log('Category ID:', categoryId);\n\n// 4. Remove title and category tag from content\nconst contentLines = lines.slice(1);\nlet blogContent = contentLines.join('\\n');\nblogContent = blogContent.replace(/CATEGORY_ID:\\s*\\d+/gi, '').trim();\n\n// 5. Markdown to HTML conversion function\nfunction markdownToHtml(text) {\n  var html = text;\n\n  // Convert headings\n  html = html.replace(/^### (.+)$/gm, '<h3>$1</h3>');\n  html = html.replace(/^## (.+)$/gm, '<h2>$1</h2>');\n  html = html.replace(/^# (.+)$/gm, '<h2>$1</h2>');\n\n  // Convert bold\n  html = html.replace(/\\*\\*(.+?)\\*\\*/g, '<strong>$1</strong>');\n  html = html.replace(/__(.+?)__/g, '<strong>$1</strong>');\n\n  // Convert italic\n  html = html.replace(/\\*([^*]+)\\*/g, '<em>$1</em>');\n  html = html.replace(/_([^_]+)_/g, '<em>$1</em>');\n\n  // Convert links\n  html = html.replace(/\\[([^\\]]+)\\]\\(([^)]+)\\)/g, '<a href=\"$2\">$1</a>');\n\n  // Convert lists\n  html = html.replace(/^\\* (.+)$/gm, '<li>$1</li>');\n  html = html.replace(/^- (.+)$/gm, '<li>$1</li>');\n\n  // Wrap consecutive <li> in <ul>\n  html = html.replace(/(<li>.*?<\\/li>\\s*)+/gs, '<ul>\\n$&</ul>\\n');\n\n  // Wrap paragraphs\n  var blocks = html.split('\\n\\n');\n  html = blocks.map(function(block) {\n    block = block.trim();\n    if (block === '') return '';\n    if (block.match(/^<(h[1-6]|ul|ol|li|p|div)/i)) {\n      return block;\n    }\n    return '<p>' + block + '</p>';\n  }).join('\\n\\n');\n\n  return html;\n}\n\n// 6. Convert markdown to HTML\nblogContent = markdownToHtml(blogContent);\n\nconsole.log('Content length:', blogContent.length);\n\n// 6. DYNAMIC VISUAL STYLE (FLUX 1.1 PRO OPTIMIZED)\n// Flux 1.1 Pro prefers natural language sentences over keyword lists.\nconst styles = [\n  \"The image features an abstract cyberpunk style with glowing data streams, a dark mode aesthetic, and neon blue and orange accents with volumetric lighting.\",\n  \"The image is a technical blueprint wireframe showing glowing grid lines and a schematic engineering overlay on a deep blue background with precise details.\",\n  \"The image uses a futuristic glassmorphism style with refractive crystal structures, floating geometric shapes, and soft purple and teal lighting.\",\n  \"The image is a minimalist isometric 3D render with matte white and grey materials, soft studio lighting, and orange focal points in a clean composition.\",\n  \"The image depicts a surreal digital landscape with floating data clouds, volumetric fog, and warm sunset lighting for an ethereal tech vibe.\"\n];\n\n// Pick a random style\nconst randomStyle = styles[Math.floor(Math.random() * styles.length)];\n\n// Construct the prompt (Natural Sentence Structure)\nconst thumbnailPrompt = 'Create a high-end conceptual visualization of ' + newTitle + '. ' + randomStyle + ' Render this in 8k resolution with highly detailed Unreal Engine 5 graphics. CRITICAL: Do NOT include any text, letters, numbers, or words. The image must be purely visual.';\n\nconsole.log('Selected Style:', randomStyle);\nconsole.log('Final Prompt:', thumbnailPrompt);\n\n// 11. Return the formatted data\nreturn {\n  json: {\n    videoId: videoData.videoId,\n    channelId: videoData.channelId,\n    title: videoData.title,\n    description: videoData.description,\n    publishedAt: videoData.publishedAt,\n    videoUrl: videoData.videoUrl,\n    channelTitle: videoData.channelTitle,\n    thumbnailUrl: videoData.thumbnailUrl,\n    config: videoData.config,\n    full_transcript: videoData.full_transcript,\n    transcript_length: videoData.transcript_length,\n    hasTranscript: videoData.hasTranscript,\n    blogTitle: newTitle,\n    blogHtmlContent: blogContent,\n    categoryId: categoryId,\n    thumbnailPrompt: thumbnailPrompt\n  }\n};\n"
+      },
+      "id": "895e156d-03de-4115-bce0-5f0a3e2f8b2d",
+      "name": "Format Blog (JSON Rescue)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2704,
+        704
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openRouterApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { \"model\": $json.config.aiModel, \"messages\": [{ \"role\": \"user\", \"content\": $json.systemPrompt }] } }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "ee910647-29c5-4e00-9fac-7ac3e25b4044",
+      "name": "Generate Blog via OpenRouter",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -2896,
+        576
+      ],
+      "credentials": {
+        "openRouterApi": {
+          "id": "0C9kXfeWrVSSb6Uy",
+          "name": "OpenRouter account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================\n// BUILD PROMPT - TEMPLATE VERSION\n// ============================================\n// CUSTOMIZE THIS SECTION to match your writing style and requirements\n\n// 1. GATHER DATA\nconst categories = $('Fetch Categories').all();\nconst videoData = $('Clean Transcript (Safe)').first().json;\n\n// 2. FORMAT DATA\nconst categoriesList = categories\n  .filter(function(c) { return c.json && c.json.id && c.json.name; })\n  .map(function(cat) { return cat.json.id + ': ' + cat.json.name; })\n  .join('\\n');\n\n// 3. CONSTRUCT SYSTEM PROMPT (GENERIC TEMPLATE)\nconst systemPrompt =\n  'You are a helpful blog writer. Transform the following YouTube transcript into a well-structured article.\\\\n\\\\n' +\n\n  'GOAL:\\\\n' +\n  'Summarize the key points of the video into a readable blog post.\\\\n\\\\n' +\n\n  'ORIGINAL SOURCE:\\\\n' +\n  'Title: \"' + (videoData.title || 'Unknown') + '\"\\\\n' +\n  'Transcript: ' + (videoData.full_transcript || '') + '\\\\n\\\\n' +\n\n  'INSTRUCTIONS:\\\\n' +\n  '1. Create a catchy headline.\\\\n' +\n  '2. Use H2 and H3 headers to structure the content.\\\\n' +\n  '3. Summarize the main technical concepts.\\\\n' +\n  '4. Keep the tone professional and informative.\\\\n\\\\n' +\n\n  'AVAILABLE CATEGORIES:\\\\n' +\n  categoriesList + '\\\\n\\\\n' +\n\n  'OUTPUT FORMAT:\\\\n' +\n  'Line 1: [Headline Plain Text]\\\\n' +\n  'Line 2+: [Article Content in HTML]\\\\n' +\n  'Last Line: CATEGORY_ID: [number]';\n\nconsole.log('Prompt built. Length:', systemPrompt.length);\n\n// 4. Return the result\nreturn {\n  json: {\n    videoId: videoData.videoId,\n    channelId: videoData.channelId,\n    title: videoData.title,\n    description: videoData.description,\n    publishedAt: videoData.publishedAt,\n    videoUrl: videoData.videoUrl,\n    channelTitle: videoData.channelTitle,\n    thumbnailUrl: videoData.thumbnailUrl,\n    config: videoData.config,\n    full_transcript: videoData.full_transcript,\n    transcript_length: videoData.transcript_length,\n    hasTranscript: videoData.hasTranscript,\n    systemPrompt: systemPrompt\n  }\n};\n"
+      },
+      "id": "8923911c-6537-44ed-a249-731eb8b92a1e",
+      "name": "Build Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -3056,
+        576
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.config.wpBaseUrl }}/wp-json/wp/v2/categories",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "per_page",
+              "value": "100"
+            },
+            {
+              "name": "_fields",
+              "value": "id,name,parent"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ecac7064-0025-4cbb-a4e2-47c44d827694",
+      "name": "Fetch Categories",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -3232,
+        576
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "id": "transcript-check",
+              "leftValue": "={{ $json.transcript_length }}",
+              "rightValue": 100,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e88d09c4-2be8-49c6-bc06-3367a3aa03ad",
+      "name": "Has Transcript?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -3360,
+        832
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1. Get the Apify response data (The transcript data)\nconst data = $input.item.json;\n\n// 2. RECOVER CONFIG: Retrieve the configuration settings from the upstream node\n// The HTTP Request node (Apify) overwrote the input flow, so we grab config explicitly.\nconst config = $('Configuration Settings').first().json.config;\n\n// 3. Extract transcript from the Apify array structure\nlet rawTranscript = \"\";\nif (data.subtitles && Array.isArray(data.subtitles) && data.subtitles.length > 0) {\n  rawTranscript = data.subtitles[0].plaintext || \"\";\n} else if (data.subtitles?.plaintext) {\n  rawTranscript = data.subtitles.plaintext;\n}\n\n// 4. Clean the text\nconst cleanTranscript = rawTranscript.replace(/\\s+/g, ' ').trim();\n\n// 5. RETURN MERGED DATA\nreturn {\n  ...data, \n  config: config, // <--- This restores the lost WordPress URL and other settings\n  full_transcript: cleanTranscript,\n  transcript_length: cleanTranscript.length,\n  hasTranscript: cleanTranscript.length > 50\n};"
+      },
+      "id": "c19bfb76-87c0-402f-8948-7ceb83615b39",
+      "name": "Clean Transcript (Safe)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -3536,
+        832
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/streamers~youtube-scraper/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n  \"startUrls\": [ { \"url\": \"https://www.youtube.com/watch?v=\" + $json.videoId } ],\n  \"downloadSubtitles\": true,\n  \"subtitlesFormat\": \"plaintext\",\n  \"subtitlesLanguage\": \"en\",\n  \"preferAutoGeneratedSubtitles\": true,\n  \"scrapeComments\": false,\n  \"maxResults\": 1\n} }}",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "e85de1d1-cb25-4ea6-a0ed-748a2fa764e7",
+      "name": "Fetch Transcript via Apify",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -3760,
+        832
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lvuha1ayyFnzAbfE",
+          "name": "Apify API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "id": "not-skipped",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "skipped",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "bb0f7ecc-3292-446b-8ce6-f00fab9bd380",
+      "name": "Not Duplicate?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -3984,
+        944
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const configData = $('Configuration Settings').first().json;\nconst currentVid = configData.videoId;\nconst posts = $json;\nif (configData.config.testMode) return { json: configData };\nif (!Array.isArray(posts)) return { json: configData };\nconst exactMatch = posts.find(p => p.meta?._video_id === currentVid);\nif (exactMatch) return { json: { status: 'skipped', videoId: currentVid, reason: 'wp_duplicate_meta', wpPostId: exactMatch.id } };\nreturn { json: configData };"
+      },
+      "id": "36c26ad2-12a0-41e0-979f-6085721fcbd3",
+      "name": "Strict WP Duplicate Check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -4160,
+        944
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.config.wpBaseUrl }}/wp-json/wp/v2/posts",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "status",
+              "value": "publish"
+            },
+            {
+              "name": "per_page",
+              "value": "40"
+            },
+            {
+              "name": "_fields",
+              "value": "id,title,link,meta"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Basic REPLACE_WITH_YOUR_CREDENTIALS"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "3385843b-3810-465d-bce4-c6ce57f77287",
+      "name": "Fetch Recent WP Posts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -880,
+        912
+      ],
+      "retryOnFail": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const inputData = $input.first().json;\nreturn {\n  json: {\n    ...inputData,\n    config: {\n      testMode: false,\n      wpPublishStatus: 'publish',\n      wpBaseUrl: 'https://your-wordpress-site.com',\n      aiModel: 'anthropic/claude-3.5-sonnet',\n      enableThumbnails: true\n    }\n  }\n};"
+      },
+      "id": "724257d6-c57b-49f2-a1b5-1924ff655273",
+      "name": "Configuration Settings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -4608,
+        944
+      ]
+    },
+    {
+      "parameters": {
+        "inputSource": "jsonExample",
+        "jsonExample": "{\n  \"videoId\": \"\",\n  \"channelId\": \"\",\n  \"title\": \"\",\n  \"description\": \"\",\n  \"publishedAt\": \"\",\n  \"videoUrl\": \"\",\n  \"channelTitle\": \"\",\n  \"thumbnailUrl\": \"\"\n}"
+      },
+      "id": "6ab452f9-2aa6-4040-8a69-59517d39e767",
+      "name": "When Called by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -4816,
+        944
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Format Blog (JSON Rescue)').first().json.config.wpBaseUrl }}/wp-json/wp/v2/media?title={{ encodeURIComponent($('Format Blog (JSON Rescue)').first().json.blogTitle) }}&alt_text={{ encodeURIComponent($('Format Blog (JSON Rescue)').first().json.blogTitle) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Basic REPLACE_WITH_YOUR_CREDENTIALS"
+            },
+            {
+              "name": "Content-Disposition",
+              "value": "={{ 'attachment; filename=\"' + $('Format Blog (JSON Rescue)').first().json.blogTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.webp\"' }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "=data",
+        "options": {}
+      },
+      "id": "56bc3fd7-7bc9-4b0a-95d8-409f35869a25",
+      "name": "Upload Thumbnail to WordPress",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -2080,
+        560
+      ]
+    }
+  ],
+  "connections": {
+    "Return Skip (Duplicate)": {
+      "main": [
+        [
+          {
+            "node": "Final Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create WordPress Post": {
+      "main": [
+        [
+          {
+            "node": "Final Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Production Mode": {
+      "main": [
+        [
+          {
+            "node": "Create WordPress Post",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Final Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Thumbnail Result": {
+      "main": [
+        [
+          {
+            "node": "Check Production Mode",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Thumbnail": {
+      "main": [
+        [
+          {
+            "node": "Upload Thumbnail to WordPress",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Thumbnail": {
+      "main": [
+        [
+          {
+            "node": "Download Thumbnail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Blog (JSON Rescue)": {
+      "main": [
+        [
+          {
+            "node": "Generate Thumbnail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Blog via OpenRouter": {
+      "main": [
+        [
+          {
+            "node": "Format Blog (JSON Rescue)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Prompt": {
+      "main": [
+        [
+          {
+            "node": "Generate Blog via OpenRouter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Categories": {
+      "main": [
+        [
+          {
+            "node": "Build Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Transcript?": {
+      "main": [
+        [
+          {
+            "node": "Fetch Categories",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean Transcript (Safe)": {
+      "main": [
+        [
+          {
+            "node": "Has Transcript?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Transcript via Apify": {
+      "main": [
+        [
+          {
+            "node": "Clean Transcript (Safe)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Not Duplicate?": {
+      "main": [
+        [
+          {
+            "node": "Fetch Transcript via Apify",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Skip (Duplicate)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Strict WP Duplicate Check": {
+      "main": [
+        [
+          {
+            "node": "Not Duplicate?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Recent WP Posts": {
+      "main": [
+        [
+          {
+            "node": "Strict WP Duplicate Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuration Settings": {
+      "main": [
+        [
+          {
+            "node": "Fetch Recent WP Posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Called by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Configuration Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload Thumbnail to WordPress": {
+      "main": [
+        [
+          {
+            "node": "Process Thumbnail Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "instanceId": "962e4c28840f41862009b573bf02647e70168d10a80d3a00c52f029e77fdc288"
+  }
+}
